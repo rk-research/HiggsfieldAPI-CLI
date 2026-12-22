@@ -35,26 +35,12 @@ from urllib.parse import urlparse
 
 LOG = logging.getLogger("higgsfield_mcp")
 # Update this value alongside CLI_VERSION for each repository release.
-MCP_VERSION = "v0.2.0"
+MCP_VERSION = "v0.2.1"
 BASE_DIR = Path(__file__).resolve().parent
 CLI_PATH = BASE_DIR / "HiggsfieldAPI-CLI-sdk.py"
 REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
 MAX_TOOL_TEXT = 1024 * 1024
 MAX_MEDIA_FILE = 2 * 1024 * 1024 * 1024
-IMAGE_MODELS = {"marketing-studio", "grok-image-2", "soul2", "ideogram4"}
-VIDEO_MODELS = {"seedance-2", "seedance-2.5", "cinema-studio-4.0", "kling-3.0-standard"}
-WORKFLOWS: tuple[tuple[str, str, str], ...] = (
-    ("marketing-studio", "generate", "image"), ("grok-image-2", "generate", "image"),
-    ("soul2", "generate", "image"), ("ideogram4", "generate", "image"),
-    ("seedance-2", "text", "video"), ("seedance-2", "image", "video"),
-    ("seedance-2", "reference", "video"), ("seedance-2.5", "text", "video"),
-    ("seedance-2.5", "image", "video"), ("seedance-2.5", "reference", "video"),
-    ("seedance-2.5", "edit", "video"), ("seedance-2.5", "extend", "video"),
-    ("cinema-studio-4.0", "text", "video"), ("cinema-studio-4.0", "reference", "video"),
-    ("kling-3.0-standard", "text", "video"), ("kling-3.0-standard", "image", "video"),
-)
-
-
 def _load_cli() -> Any:
     if not CLI_PATH.is_file():
         raise RuntimeError(f"Required CLI implementation is missing: {CLI_PATH.name}")
@@ -68,6 +54,8 @@ def _load_cli() -> Any:
 
 
 cli = _load_cli()
+WORKFLOWS = tuple((model, workflow, "image" if model in cli.IMAGE_MODELS else "video")
+                  for model, workflow in cli.MODEL_ENDPOINTS)
 
 
 def _safe_remote_url(value: str, label: str = "media URL", *, resolve_dns: bool = False) -> str:
@@ -203,7 +191,8 @@ def _get_client(args: argparse.Namespace, roots: tuple[Path, ...], output_dir: P
 
 
 def _validate_media_inputs(args: argparse.Namespace, roots: tuple[Path, ...]) -> None:
-    path_names = ("image", "end_image", "video", "image_ref", "video_ref", "audio_ref", "prompt_file")
+    path_names = ("image", "middle_image", "end_image", "video", "image_ref", "video_ref", "audio_ref",
+                  "prompt_file")
     for name in path_names:
         value = getattr(args, name, None)
         values = value if isinstance(value, list) else ([value] if value else [])
@@ -230,16 +219,13 @@ def _parser_leaf_lookup() -> dict[tuple[str, str], argparse.ArgumentParser]:
     command_parsers = {a.dest: a.choices for a in parser._actions if isinstance(a, argparse._SubParsersAction)}
     result: dict[tuple[str, str], argparse.ArgumentParser] = {}
     for model, workflow, kind in WORKFLOWS:
-        if kind == "image":
-            sub = command_parsers["command"]["image"]
-            m = next(a for a in sub._actions if isinstance(a, argparse._SubParsersAction))
-            result[(model, workflow)] = m.choices[model]
-        else:
-            sub = command_parsers["command"]["video"]
-            m = next(a for a in sub._actions if isinstance(a, argparse._SubParsersAction))
-            model_parser = m.choices[model]
+        sub = command_parsers["command"][kind]
+        m = next(a for a in sub._actions if isinstance(a, argparse._SubParsersAction))
+        model_parser = m.choices[model]
+        if workflow != "generate":
             wf = next(a for a in model_parser._actions if isinstance(a, argparse._SubParsersAction))
-            result[(model, workflow)] = wf.choices[workflow]
+            model_parser = wf.choices[workflow]
+        result[(model, workflow)] = model_parser
     return result
 
 
@@ -255,7 +241,7 @@ def _action_type(action: argparse.Action) -> Any:
     if isinstance(action, (argparse._StoreTrueAction, argparse._StoreFalseAction, argparse.BooleanOptionalAction)):
         return bool
     if isinstance(action, argparse._AppendAction):
-        return list[str]
+        return list[action.type or str]
     if action.choices:
         return Literal.__getitem__(tuple(action.choices))
     return action.type or str
@@ -341,15 +327,8 @@ class ServerState:
         _validate_media_inputs(ns, self.roots)
         try:
             client = _get_client(ns, self.roots, self.output_dir)
-            if model in IMAGE_MODELS:
-                params = cli.image_params(ns, model, client)
-                endpoint = cli.endpoint_for(model, "generate")
-            else:
-                version = {"seedance-2": "2.0", "seedance-2.5": "2.5",
-                           "cinema-studio-4.0": "cinema4", "kling-3.0-standard": "kling3"}[model]
-                params = cli.video_params(ns, version, workflow, client)
-                endpoint = cli.endpoint_for(model, workflow)
-            params.update(_validated_advanced_params(advanced_params, params))
+            endpoint, params = cli.generation_request(ns, model, workflow, client)
+            params.update(_validated_advanced_params(advanced_params, model, workflow))
             payload, _ = client.json_request("POST", endpoint, params)
             if not isinstance(payload, dict) or not payload.get("request_id"):
                 raise ValueError("Higgsfield returned an invalid submission response")
@@ -441,15 +420,8 @@ class ServerState:
         _validate_media_inputs(ns, self.roots)
         try:
             client = _get_client(ns, self.roots, self.output_dir)
-            if model in IMAGE_MODELS:
-                params = cli.image_params(ns, model, client)
-                endpoint = cli.endpoint_for(model, "generate")
-            else:
-                version = {"seedance-2": "2.0", "seedance-2.5": "2.5",
-                           "cinema-studio-4.0": "cinema4", "kling-3.0-standard": "kling3"}[model]
-                params = cli.video_params(ns, version, workflow, client)
-                endpoint = cli.endpoint_for(model, workflow)
-            params.update(_validated_advanced_params(advanced_params, params))
+            endpoint, params = cli.generation_request(ns, model, workflow, client)
+            params.update(_validated_advanced_params(advanced_params, model, workflow))
             estimate = cli.estimate_cost(client, endpoint, params)
             return {"ok": True, "model": model, "workflow": workflow,
                     "status": "estimate_only", "estimate_unavailable": estimate is None,
@@ -472,8 +444,8 @@ def _safe_request_id(value: str) -> str:
     return value
 
 
-def _validated_advanced_params(value: dict[str, Any] | None,
-                               typed_params: dict[str, Any]) -> dict[str, Any]:
+def _validated_advanced_params(value: dict[str, Any] | None, model: str,
+                               workflow: str) -> dict[str, Any]:
     if value is None:
         return {}
     if not isinstance(value, dict):
@@ -485,7 +457,9 @@ def _validated_advanced_params(value: dict[str, Any] | None,
     if len(rendered.encode("utf-8")) > MAX_TOOL_TEXT:
         raise ValueError("advanced_params exceeds the 1 MiB limit")
     typed_field_names = {
-        action.dest for parser in LEAF_PARSERS.values() for action in parser._actions
+        action.dest for key, parser in LEAF_PARSERS.items()
+        if key[0] not in cli.MODEL_WORKFLOWS or key == (model, workflow)
+        for action in parser._actions
         if action.dest not in {"help", "command", "image_model", "video_model", "workflow"}
     }
     typed_field_names.update({"image_url", "image_urls", "last_image_url", "end_image_url",

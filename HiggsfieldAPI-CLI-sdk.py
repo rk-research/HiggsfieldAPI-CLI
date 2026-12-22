@@ -29,7 +29,7 @@ from urllib.request import Request, urlopen
 BASE_URL = "https://api.higgsfield.ai"
 # Update this value for each release. The leading ``v`` is part of the displayed
 # CLI version and matches the project's release tag convention.
-CLI_VERSION = "v0.2.0"
+CLI_VERSION = "v0.2.1"
 SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_DOTENV_PATH = SCRIPT_DIR / ".env"
 DEFAULT_HTTP_TIMEOUT = 90.0
@@ -663,6 +663,177 @@ MODEL_ENDPOINTS = {
     ("kling-3.0-standard", "image"): "/kling-video/v3.0/std/image-to-video",
 }
 
+IMAGE_MODELS = {"marketing-studio", "grok-image-2", "soul2", "ideogram4",
+                "muse-image-2.0", "kling-image-4.0"}
+VIDEO_VERSIONS = {"seedance-2": "2.0", "seedance-2.5": "2.5",
+                  "cinema-studio-4.0": "cinema4", "kling-3.0-standard": "kling3"}
+
+
+@dataclass(frozen=True)
+class ModelWorkflow:
+    endpoint: str
+    options: Mapping[str, Any]
+    prompt_limit: Optional[int] = None
+    prompt_required: bool = True
+    require_one: Tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class MediaOption:
+    field: str
+    help: str
+    limit: Optional[int] = None
+    required: bool = False
+
+
+START_IMAGE = MediaOption("image_url", "First-frame image URL or local file.")
+END_IMAGE = MediaOption("end_image_url", "Last-frame image URL or local file.")
+SOURCE_VIDEO = MediaOption("video_url", "Source video URL or local file.", required=True)
+EDIT_IMAGES = MediaOption("image_urls", "Input image URL or local file.", 10, required=True)
+VIDEO_RATIOS = ("16:9", "9:16", "4:3", "3:4", "1:1", "21:9")
+
+
+def reference_options(images: int, videos: int = 0, audio: int = 0) -> Dict[str, MediaOption]:
+    return {
+        f"{kind}_ref": MediaOption(f"{kind}_urls", f"Reference {kind} URL or local file.", limit)
+        for kind, limit in (("image", images), ("video", videos), ("audio", audio)) if limit
+    }
+
+
+IMAGE_RATIOS = (*VIDEO_RATIOS, "auto", "3:2", "2:3")
+MUSE_IMAGE_OPTIONS = dict(resolution=("1k", "2k"), aspect_ratio=(*IMAGE_RATIOS, "4:5", "5:4"))
+KLING_IMAGE_OPTIONS = dict(resolution=("2k", "4k", "8k"), aspect_ratio=IMAGE_RATIOS)
+MUSE_VIDEO_OPTIONS = dict(duration=range(4, 31), resolution=("720p",), aspect_ratio=VIDEO_RATIOS)
+MUSE_REFS = reference_options(20, 5, 5)
+WAN_OPTIONS = dict(duration=range(2, 46), resolution=("480p", "720p", "1080p"), generate_audio=True)
+WAN_RATIOS = dict(aspect_ratio=("auto", *VIDEO_RATIOS))
+WAN_REFS = reference_options(50, 10, 10)
+KLING_VIDEO_OPTIONS = dict(duration=range(3, 31), resolution=("720p", "1080p", "4k"),
+                           dynamic_range=("sdr", "hdr"))
+KLING_RATIOS = ("21:9", "16:9", "9:16", "1:1")
+KLING_REFS = dict(reference_options(10, 5), image=START_IMAGE, end_image=END_IMAGE, elements=7)
+
+MODEL_WORKFLOWS = {
+    "muse-image-2.0": {
+        "text": ModelWorkflow("/meta/muse-image-2.0/text-to-image", MUSE_IMAGE_OPTIONS, 600000),
+        "edit": ModelWorkflow("/meta/muse-image-2.0/edit", dict(MUSE_IMAGE_OPTIONS, image=EDIT_IMAGES), 600000),
+    },
+    "kling-image-4.0": {
+        "text": ModelWorkflow("/kling-image/v4.0/text-to-image", KLING_IMAGE_OPTIONS, 50000),
+        "edit": ModelWorkflow("/kling-image/v4.0/edit", dict(KLING_IMAGE_OPTIONS, image=EDIT_IMAGES), 50000),
+        "text-series": ModelWorkflow("/kling-image/v4.0/text-to-image/series",
+                                     dict(KLING_IMAGE_OPTIONS, series_amount=range(2, 11)), 50000),
+        "edit-series": ModelWorkflow("/kling-image/v4.0/edit/series",
+                                     dict(KLING_IMAGE_OPTIONS, image=EDIT_IMAGES, series_amount=range(2, 11)), 50000),
+    },
+    "muse-video-2.0": {
+        "text": ModelWorkflow("/meta/muse-video-2.0/text-to-video", MUSE_VIDEO_OPTIONS, 32000),
+        "reference": ModelWorkflow("/meta/muse-video-2.0/reference-to-video",
+                                   MUSE_VIDEO_OPTIONS | MUSE_REFS, 32000, require_one=tuple(MUSE_REFS)),
+        "edit": ModelWorkflow("/meta/muse-video-2.0/edit",
+                              dict(MUSE_VIDEO_OPTIONS, video=SOURCE_VIDEO, image_ref=MUSE_REFS["image_ref"]), 32000),
+        "extend": ModelWorkflow("/meta/muse-video-2.0/extend",
+                                dict(MUSE_VIDEO_OPTIONS, video=SOURCE_VIDEO) | MUSE_REFS, 32000),
+    },
+    "happy-wan": {
+        "text": ModelWorkflow("/alibaba/happy-wan/text-to-video",
+                              dict(WAN_OPTIONS | WAN_RATIOS, mode=("t2v",)), 25000),
+        "image": ModelWorkflow("/alibaba/happy-wan/image-to-video",
+                               dict(WAN_OPTIONS | WAN_RATIOS, mode=("i2v",), image=START_IMAGE, end_image=END_IMAGE),
+                               25000, require_one=("image", "end_image")),
+        "reference": ModelWorkflow("/alibaba/happy-wan/reference-to-video",
+                                   dict(WAN_OPTIONS | WAN_RATIOS | WAN_REFS, mode=("omni_reference",)),
+                                   25000, require_one=tuple(WAN_REFS)),
+        "edit": ModelWorkflow("/alibaba/happy-wan/video-edit",
+                              dict(WAN_OPTIONS, duration=range(-1, 0), mode=("video_edit",), video=SOURCE_VIDEO,
+                                   image_ref=WAN_REFS["image_ref"], audio_ref=WAN_REFS["audio_ref"]), 25000),
+        "extend": ModelWorkflow("/alibaba/happy-wan/video-extend",
+                                dict(WAN_OPTIONS, mode=("video_extend",), video=SOURCE_VIDEO), 25000),
+    },
+    "kling-4.0": {
+        "text": ModelWorkflow("/kling-video/v4.0/text-to-video",
+                              dict(KLING_VIDEO_OPTIONS, aspect_ratio=KLING_RATIOS)),
+        "image": ModelWorkflow("/kling-video/v4.0/image-to-video",
+                               dict(KLING_VIDEO_OPTIONS, image=MediaOption("image_url", START_IMAGE.help, required=True),
+                                    middle_image=MediaOption("image_urls", "Intermediate keyframe URL or local file.", 8),
+                                    end_image=END_IMAGE), prompt_required=False),
+        "reference": ModelWorkflow("/kling-video/v4.0/reference-to-video",
+                                   dict(KLING_VIDEO_OPTIONS | KLING_REFS, aspect_ratio=("adaptive", *KLING_RATIOS)),
+                                   require_one=tuple(KLING_REFS)),
+        "edit": ModelWorkflow("/kling-video/v4.0/video-edit",
+                              dict(KLING_VIDEO_OPTIONS | KLING_REFS, aspect_ratio=("adaptive", *KLING_RATIOS),
+                                   video=SOURCE_VIDEO)),
+    },
+}
+MODEL_ENDPOINTS.update({(model, workflow): spec.endpoint for model, workflows in MODEL_WORKFLOWS.items()
+                        for workflow, spec in workflows.items()})
+
+
+def add_model_options(parser: argparse.ArgumentParser, spec: ModelWorkflow) -> None:
+    add_common_options(parser, defaults=False)
+    add_prompt_options(parser)
+    for name, option in spec.options.items():
+        flag = "--" + name.replace("_", "-")
+        if isinstance(option, MediaOption):
+            help_text = option.help
+            if option.limit:
+                help_text += f" Repeatable, up to {option.limit} inputs."
+            parser.add_argument(flag, action="append" if option.limit else "store",
+                                required=option.required, help=help_text)
+        elif name == "generate_audio":
+            parser.add_argument(flag, action=argparse.BooleanOptionalAction, default=None,
+                                help="Enable or disable generated audio.")
+        elif name == "elements":
+            parser.add_argument("--element", dest=name, action="append", type=int,
+                                help=f"Positive saved element ID. Repeatable, up to {option} IDs.")
+        elif isinstance(option, range):
+            parser.add_argument(flag, type=int, required=name == "series_amount",
+                                help=f"Integer from {option.start} to {option.stop - 1}."
+                                if len(option) > 1 else f"Fixed at {option.start}.")
+        else:
+            parser.add_argument(flag, choices=option)
+
+
+def model_workflow_params(args: argparse.Namespace, spec: ModelWorkflow, client: SDKClient) -> Dict[str, Any]:
+    params: Dict[str, Any] = {}
+    prompt = read_prompt(args, required=spec.prompt_required)
+    if prompt is not None:
+        if spec.prompt_limit is not None:
+            validate_range(len(prompt), "prompt length", 1, spec.prompt_limit)
+        params["prompt"] = prompt
+    if spec.require_one and not any(getattr(args, name, None) for name in spec.require_one):
+        flags = ", ".join("--element" if name == "elements" else "--" + name.replace("_", "-")
+                          for name in spec.require_one)
+        raise AppError(f"Supply at least one of {flags}.", kind="validation", exit_code=EXIT_VALIDATION)
+
+    media_inputs = []
+    for name, option in spec.options.items():
+        value = getattr(args, name, None)
+        if isinstance(option, MediaOption):
+            if not value and option.required:
+                raise AppError(f"{name} is required.", kind="validation", exit_code=EXIT_VALIDATION)
+            if value:
+                if option.limit:
+                    validate_urls(value, name, 1, option.limit)
+                media_inputs.append((option, value))
+        elif value is not None:
+            if isinstance(option, range):
+                validate_range(value, name, option.start, option.stop - 1)
+            elif name == "elements":
+                if len(value) > option or any(element < 1 for element in value):
+                    raise AppError(f"Supply up to {option} positive element IDs.",
+                                   kind="validation", exit_code=EXIT_VALIDATION)
+            elif name != "generate_audio":
+                validate_enum(value, name, option)
+            params[name] = value
+
+    if params.get("dynamic_range") == "hdr" and params.get("resolution") not in {"1080p", "4k"}:
+        raise AppError("HDR requires an explicit resolution of 1080p or 4k.",
+                       kind="validation", exit_code=EXIT_VALIDATION)
+    for option, value in media_inputs:
+        params[option.field] = (resolve_media_list(value, client) if option.limit else resolve_media(value, client))
+    return apply_params_json(params, args)
+
 
 def endpoint_for(model: str, workflow: str) -> str:
     try:
@@ -670,6 +841,18 @@ def endpoint_for(model: str, workflow: str) -> str:
     except KeyError as exc:
         raise AppError(f"Unsupported model/workflow: {model}/{workflow}.", kind="validation",
                        exit_code=EXIT_VALIDATION) from exc
+
+
+def generation_request(args: argparse.Namespace, model: str, workflow: str,
+                       client: SDKClient) -> Tuple[str, Dict[str, Any]]:
+    endpoint = endpoint_for(model, workflow)
+    if model in MODEL_WORKFLOWS:
+        params = model_workflow_params(args, MODEL_WORKFLOWS[model][workflow], client)
+    elif model in IMAGE_MODELS:
+        params = image_params(args, model, client)
+    else:
+        params = video_params(args, VIDEO_VERSIONS[model], workflow, client)
+    return endpoint, params
 
 
 def estimate_cost(client: SDKClient, endpoint: str, params: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
@@ -978,6 +1161,21 @@ def make_parser() -> argparse.ArgumentParser:
     kling_image.add_argument("--image", required=True, help="First-frame image URL or local file.")
     kling_image.add_argument("--end-image", help="Optional last-frame image URL or local file.")
 
+    workflow_help = {
+        "text": "Generate from a text prompt.", "image": "Animate image keyframes.",
+        "reference": "Generate from media references.", "edit": "Edit existing media.",
+        "extend": "Extend an existing video.", "text-series": "Generate a related image series.",
+        "edit-series": "Edit images into a related series.",
+    }
+    for name, workflows in MODEL_WORKFLOWS.items():
+        models = image_sub if name in IMAGE_MODELS else video_sub
+        model_parser = models.add_parser(name, help=f"{name} workflows.")
+        add_common_options(model_parser, defaults=False)
+        workflow_parsers = model_parser.add_subparsers(dest="workflow", metavar="WORKFLOW")
+        for workflow, spec in workflows.items():
+            leaf = workflow_parsers.add_parser(workflow, help=workflow_help[workflow])
+            add_model_options(leaf, spec)
+
     presets = subparsers.add_parser("presets", help="List current visible Marketing Studio presets.")
     add_common_options(presets, defaults=False)
     presets.add_argument("--search", help="Filter returned preset names/IDs locally.")
@@ -1027,16 +1225,7 @@ def make_client(args: argparse.Namespace) -> SDKClient:
 
 def run_generation(args: argparse.Namespace, model: str, workflow: str) -> Dict[str, Any]:
     client = make_client(args)
-    if model in {"marketing-studio", "grok-image-2", "soul2", "ideogram4"}:
-        params = image_params(args, model, client)
-        endpoint = endpoint_for(model, "generate")
-    else:
-        video_version = {
-            "seedance-2": "2.0", "seedance-2.5": "2.5",
-            "cinema-studio-4.0": "cinema4", "kling-3.0-standard": "kling3",
-        }[model]
-        params = video_params(args, video_version, workflow, client)
-        endpoint = endpoint_for(model, workflow)
+    endpoint, params = generation_request(args, model, workflow, client)
     estimate_warning: Optional[str] = None
     try:
         estimate = estimate_cost(client, endpoint, params)
@@ -1480,7 +1669,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if not getattr(args, "image_model", None):
                 raise AppError("The image command requires a model.",
                                kind="validation", exit_code=EXIT_VALIDATION)
-            result = run_generation(args, args.image_model, "generate")
+            workflow = getattr(args, "workflow", None)
+            if args.image_model in MODEL_WORKFLOWS and not workflow:
+                raise AppError("This image model requires a workflow.",
+                               kind="validation", exit_code=EXIT_VALIDATION)
+            result = run_generation(args, args.image_model, workflow or "generate")
         elif args.command == "video":
             if not getattr(args, "video_model", None) or not getattr(args, "workflow", None):
                 raise AppError("The video command requires a model and workflow.",

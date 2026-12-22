@@ -170,6 +170,10 @@ class HiggsfieldMcpTests(unittest.IsolatedAsyncioTestCase):
             arguments["video"] = "https://assets.example/input.mp4"
         if "image_ref" in names:
             arguments["image_ref"] = ["https://assets.example/ref.jpg"]
+        if "series_amount" in names:
+            arguments["series_amount"] = 3
+        if model == "kling-4.0" and workflow == "reference":
+            return {"prompt": arguments["prompt"], "elements": [17, 31]}
         return arguments
 
     def _in_memory_session(self, server=None):
@@ -197,11 +201,11 @@ class HiggsfieldMcpTests(unittest.IsolatedAsyncioTestCase):
             tools = await session.list_tools()
         names = {tool.name for tool in tools.tools}
         expected = {
-            f"higgsfield_{model.replace('-', '_').replace('.', '_')}_{workflow}"
+            f"higgsfield_{model.replace('-', '_').replace('.', '_')}_{workflow.replace('-', '_')}"
             for model, workflow, _kind in self.mcp.WORKFLOWS
         }
         expected |= {
-            f"higgsfield_estimate_{model.replace('-', '_').replace('.', '_')}_{workflow}"
+            f"higgsfield_estimate_{model.replace('-', '_').replace('.', '_')}_{workflow.replace('-', '_')}"
             for model, workflow, _kind in self.mcp.WORKFLOWS
         }
         expected |= {
@@ -219,7 +223,8 @@ class HiggsfieldMcpTests(unittest.IsolatedAsyncioTestCase):
         async with self._in_memory_session(server) as session:
             await session.initialize()
             for model, workflow, _kind in self.mcp.WORKFLOWS:
-                tool_name = f"higgsfield_{model.replace('-', '_').replace('.', '_')}_{workflow}"
+                suffix = f"{model}_{workflow}".replace("-", "_").replace(".", "_")
+                tool_name = f"higgsfield_{suffix}"
                 with self.subTest(model=model, workflow=workflow):
                     result = await session.call_tool(tool_name, self._arguments(model, workflow))
                     payload = _tool_data(result)

@@ -6,7 +6,7 @@ Copyright (c) 2026 Richard Knuchel. Licensed under the BSD 2-Clause License; see
 
 ## Install and start
 
-Python 3.12 or newer is required. Install the dedicated dependency list; it includes the existing SDK requirement:
+Version `v0.2.1` requires Python 3.12 or newer to launch the server. Install `requirements-mcp.txt` in the server environment. It pins the MCP Python SDK to `mcp>=1.28,<2` and includes the Higgsfield SDK dependency.
 
 ```sh
 python3 -m pip install -r requirements-mcp.txt
@@ -107,6 +107,11 @@ The server exposes generation tools, matching estimate tools, and common tools f
 | Seedance 2.5 | `seedance_2_5_text`, `seedance_2_5_image`, `seedance_2_5_reference`, `seedance_2_5_edit`, `seedance_2_5_extend` |
 | Cinema Studio 4.0 | `cinema_studio_4_0_text`, `cinema_studio_4_0_reference` |
 | Kling 3.0 Standard | `kling_3_0_standard_text`, `kling_3_0_standard_image` |
+| Muse Image 2.0 | `muse_image_2_0_text`, `muse_image_2_0_edit` |
+| Kling Image 4.0 | `kling_image_4_0_text`, `kling_image_4_0_edit`, `kling_image_4_0_text_series`, `kling_image_4_0_edit_series` |
+| Muse Video 2.0 | `muse_video_2_0_text`, `muse_video_2_0_reference`, `muse_video_2_0_edit`, `muse_video_2_0_extend` |
+| Happy Wan | `happy_wan_text`, `happy_wan_image`, `happy_wan_reference`, `happy_wan_edit`, `happy_wan_extend` |
+| Kling 4.0 | `kling_4_0_text`, `kling_4_0_image`, `kling_4_0_reference`, `kling_4_0_edit` |
 
 The server also provides these common tools:
 
@@ -134,6 +139,10 @@ Each generation and estimate tool also accepts optional `advanced_params`, a bou
 - Seedance 2.5 text-to-video, image-to-video, reference-to-video, video editing, and video extension.
 - Cinema Studio 4.0 text-to-video and reference-to-video.
 - Kling 3.0 Standard text-to-video and image-to-video.
+- Muse Image 2.0 image generation and editing, plus Kling Image 4.0 single-image and series workflows.
+- Muse Video 2.0 text, reference, edit, and extend workflows.
+- Happy Wan text, image, reference, edit, and extend workflows.
+- Kling 4.0 text, image, reference, and edit workflows.
 
 The server does not add provider operations that are absent from the CLI. The public Higgsfield API does not document authenticated account balance lookup, so `higgsfield_credits` reports unsupported rather than inventing a balance.
 
@@ -149,6 +158,13 @@ Key typed fields and model limits include:
 | Seedance 2.5 video | Duration `4..30` seconds (video edit omits duration), resolutions `480p/720p`, output `mp4/mov`; reference limits: 30 images, 10 videos, 10 audio files; optional high bitrate mode |
 | Cinema Studio 4.0 | Duration `4..30` seconds, `480p/720p`, 16:9, native audio, up to 30 combined image/video references |
 | Kling 3.0 Standard | Duration `3..15` seconds, sound, CFG scale `0..1`, optional multi-shot; text aspect ratios `16:9/9:16/1:1`, image workflow supports optional last image |
+| Muse Image 2.0 | `1k` or `2k`, aspect ratio, edit accepts `image` as a list of 1–10 inputs |
+| Kling Image 4.0 | `2k`, `4k`, or `8k`, aspect ratio, edit accepts `image` as a list of 1–10 inputs, series require `series_amount` from 2 to 10 |
+| Muse Video 2.0 | 720p, 4–30 seconds, aspect ratio, image/video/audio reference lists where supported |
+| Happy Wan | Up to 1080p, 2–45 seconds for generation or extension, `generate_audio`, start or end frame for image-to-video, source duration for edits |
+| Kling 4.0 | Up to 4K, 3–30 seconds, `dynamic_range` with explicit 1080p or 4K for HDR, up to 8 `middle_image` keyframes in image-to-video, reference and edit accept up to 7 positive saved `elements` IDs |
+
+The table describes the options exposed by this server. Higgsfield documents 4K, HDR, and saved elements in the Playground, while its reference-to-video API parameter table specifies 720p or 1080p and an image or video reference. Support for the additional combinations is unverified. [Kling 4.0 Playground](https://open.higgsfield.ai/models/kling-video/v4.0/reference-to-video/playground) · [Reference-to-video API](https://open.higgsfield.ai/models/kling-video/v4.0/reference-to-video/api-reference)
 
 The SDK's supported local media formats are JPEG/JPG, PNG, WebP, GIF, MP4, and WAV. HTTPS references must point to public media hosts. Tool schemas and CLI validation remain authoritative if provider options change.
 
@@ -156,7 +172,7 @@ The SDK's supported local media formats are JPEG/JPG, PNG, WebP, GIF, MP4, and W
 
 Agent skills for MCP asset workflows are available in `.codex/skills/higgsfield-mcp-asset-generation/SKILL.md`, `.claude/skills/higgsfield-mcp-asset-generation/SKILL.md`, and `.cline/skills/higgsfield-mcp-asset-generation/SKILL.md`. These identical copies cover tool selection, asynchronous generation, timeout recovery, costs, and server-local media paths. Use them for MCP requests; the existing `higgsfield-asset-generation` skills cover CLI requests.
 
-After connecting an MCP client to the server, call the typed workflow tools directly. For example, a Marketing Studio generation submits asynchronously:
+After connecting an MCP client to the server, call the typed workflow tools directly. For example, submit a Marketing Studio generation with `higgsfield_marketing_studio_generate`.
 
 ```json
 {
@@ -167,7 +183,7 @@ After connecting an MCP client to the server, call the typed workflow tools dire
 }
 ```
 
-An image-to-video request supplies a start image and prompt:
+Submit a Seedance 2.5 start-image animation with `higgsfield_seedance_2_5_image`.
 
 ```json
 {
@@ -178,12 +194,12 @@ An image-to-video request supplies a start image and prompt:
 }
 ```
 
-For reference-to-video, pass one or more appropriate `image_ref`, `video_ref`, or `audio_ref` inputs as supported by the model. Local paths are accepted only under `--input-dir` roots; HTTPS URLs are supported. Reference count, format, duration, and parameter rules follow the CLI validation. Consult the tool schema for the exact fields offered by a model/workflow.
+For reference-to-video, pass lists of `image_ref`, `video_ref`, or `audio_ref` inputs as supported by the selected tool. Follow the tool schema for allowed fields and counts, and the provider's workflow documentation for media requirements such as clip duration and format. Server-local paths must be under an allowed `--input-dir` root. Public HTTPS URLs are accepted.
 
 ## Asynchronous lifecycle and media
 
 1. Call a generation tool. It returns `request_id`, queued status, and nullable cost fields promptly.
-2. Call `higgsfield_status(request_id=...)` to inspect progress. Set `wait=true` only when the MCP request should remain open until terminal status or timeout.
+2. Call `higgsfield_status(request_id=...)` to inspect progress or `higgsfield_wait(request_id=...)` for a bounded wait. Check `status` and `next_action` before treating a wait result as complete.
 3. On successful completion, call `higgsfield_result(request_id=..., download=true)` to retrieve output URLs and optionally save the media locally.
 4. Reuse the same request ID after a timeout or network interruption. The server does not automatically retry generation by resubmitting. Never submit again just because a prior client call did not return a final status; if the submission failed before returning a request ID, its provider outcome may be ambiguous and a duplicate may incur another charge.
 
@@ -307,7 +323,7 @@ The tests must patch SDK/provider operations and block unexpected network access
 
 ## Troubleshooting and limitations
 
-- **Startup says `mcp` is missing:** install `requirements-mcp.txt` using the same interpreter that launches the server.
+- **Startup cannot import `mcp.server.fastmcp`:** install `requirements-mcp.txt` with the interpreter that launches the Higgsfield MCP server. A separate server virtual environment allows the gateway to keep its own MCP SDK version.
 - **Higgsfield authentication fails:** check the two `HF_API_KEY_*` variables and ensure process environment precedence is understood; do not print secret values.
 - **A local media path is rejected:** add its containing directory with `--input-dir`; symlink targets must also resolve within an allowed root.
 - **A remote URL is rejected:** use HTTPS to a public host. HTTP, credentials embedded in the URL, local/private addresses, and nonstandard ports are blocked.

@@ -1,0 +1,82 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# BSD 2-Clause License
+#
+# Copyright (c) 2026, Richard Knuchel
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# 1. Redistributions of source code must retain the above copyright notice, this
+#    list of conditions and the following disclaimer.
+#
+# 2. Redistributions in binary form must reproduce the above copyright notice,
+#    this list of conditions and the following disclaimer in the documentation
+#    and/or other materials provided with the distribution.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+# FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+# DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+# CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+# OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# PROVIDE: higgsfield_mcp
+# REQUIRE: LOGIN
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+
+name="higgsfield_mcp"
+rcvar="higgsfield_mcp_enable"
+load_rc_config "$name"
+
+: ${higgsfield_mcp_enable:="NO"}
+: ${higgsfield_mcp_run_user:="higgsfield"}
+: ${higgsfield_mcp_script:="/usr/local/share/higgsfield/HiggsfieldAPI-MCP.py"}
+: ${higgsfield_mcp_python:="/usr/local/bin/python3.12"}
+: ${higgsfield_mcp_env_file:="/usr/local/etc/higgsfield-mcp.env"}
+: ${higgsfield_mcp_input_dir:="/var/db/higgsfield-mcp/input"}
+: ${higgsfield_mcp_output_dir:="/var/db/higgsfield-mcp/output"}
+: ${higgsfield_mcp_host:="127.0.0.1"}
+: ${higgsfield_mcp_port:="8765"}
+: ${higgsfield_mcp_endpoint:="/mcp"}
+: ${higgsfield_mcp_extra_args:=""}
+
+command="/usr/sbin/daemon"
+pidfile="/var/run/${name}.pid"
+procname="${command}"
+start_precmd="${name}_prestart"
+start_cmd="${name}_start"
+command_args="-f -P \"${pidfile}\" -o \"/var/log/${name}.log\" -u \"${higgsfield_mcp_run_user}\" \"${higgsfield_mcp_python}\" \"${higgsfield_mcp_script}\" --transport http --host \"${higgsfield_mcp_host}\" --port \"${higgsfield_mcp_port}\" --endpoint \"${higgsfield_mcp_endpoint}\" --env-file \"${higgsfield_mcp_env_file}\" --input-dir \"${higgsfield_mcp_input_dir}\" --output-dir \"${higgsfield_mcp_output_dir}\" ${higgsfield_mcp_extra_args}"
+
+higgsfield_mcp_start()
+{
+    eval "${command} ${command_args}"
+}
+
+higgsfield_mcp_prestart()
+{
+	if [ ! -x "${higgsfield_mcp_python}" ]; then
+		echo "${name}: Python interpreter is not executable: ${higgsfield_mcp_python}" >&2
+		return 1
+	fi
+	if [ ! -f "${higgsfield_mcp_script}" ]; then
+		echo "${name}: MCP script not found: ${higgsfield_mcp_script}" >&2
+		return 1
+	fi
+	if [ ! -f "${higgsfield_mcp_env_file}" ]; then
+		echo "${name}: environment file not found: ${higgsfield_mcp_env_file}" >&2
+		return 1
+	fi
+	if [ ! -d "${higgsfield_mcp_input_dir}" ] || [ ! -d "${higgsfield_mcp_output_dir}" ]; then
+		echo "${name}: configured input and output directories must exist" >&2
+		return 1
+	fi
+}
+
+run_rc_command "$1"

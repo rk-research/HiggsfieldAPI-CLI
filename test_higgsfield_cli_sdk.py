@@ -371,6 +371,55 @@ class HiggsfieldSdkCliTests(unittest.TestCase):
         args = parser.parse_args(["image", "grok-image-2", "--prompt", "cat"])
         self.assertEqual(args.image_model, "grok-image-2")
 
+    def test_catalog_model_routes_and_provider_fields(self):
+        parser = self.cli.make_parser()
+        image = "https://assets.example/frame.jpg"
+        video = "https://assets.example/source.mp4"
+        audio = "https://assets.example/voice.mp3"
+        cases = (
+            (f"image muse-image-2.0 edit --image {image} --aspect-ratio 5:4",
+             "/meta/muse-image-2.0/edit", {"image_urls": [image], "aspect_ratio": "5:4"}),
+            (f"image kling-image-4.0 edit-series --image {image} --series-amount 10 --resolution 8k",
+             "/kling-image/v4.0/edit/series", {"image_urls": [image], "series_amount": 10, "resolution": "8k"}),
+            (f"video muse-video-2.0 extend --video {video} --audio-ref {audio} --duration 30",
+             "/meta/muse-video-2.0/extend", {"video_url": video, "audio_urls": [audio], "duration": 30}),
+            (f"video happy-wan image --end-image {image} --no-generate-audio",
+             "/alibaba/happy-wan/image-to-video", {"end_image_url": image, "generate_audio": False}),
+            (f"video happy-wan edit --video {video} --duration -1 --audio-ref {audio}",
+             "/alibaba/happy-wan/video-edit", {"video_url": video, "duration": -1, "audio_urls": [audio]}),
+            (f"video kling-4.0 image --image {image} --middle-image {image} --resolution 4k --dynamic-range hdr",
+             "/kling-video/v4.0/image-to-video",
+             {"image_url": image, "image_urls": [image], "resolution": "4k", "dynamic_range": "hdr"}),
+            ("video kling-4.0 reference --element 17 --element 31",
+             "/kling-video/v4.0/reference-to-video", {"elements": [17, 31]}),
+        )
+        for command, endpoint, expected in cases:
+            with self.subTest(command=command):
+                argv = command.split()
+                if endpoint != "/kling-video/v4.0/image-to-video":
+                    argv += ["--prompt", "A lantern"]
+                    expected = {**expected, "prompt": "A lantern"}
+                args = parser.parse_args(argv)
+                self.assertEqual(self.cli.generation_request(args, argv[1], argv[2], mock.Mock()),
+                                 (endpoint, expected))
+
+    def test_catalog_model_validation_precedes_media_upload(self):
+        parser = self.cli.make_parser()
+        client = mock.Mock()
+        for command in (
+            "video muse-video-2.0 reference --prompt scene",
+            "video happy-wan image --prompt scene",
+            "video happy-wan edit --video source.mp4 --duration 2 --prompt scene",
+            "video kling-4.0 image --image frame.jpg --resolution 720p --dynamic-range hdr",
+            "video kling-4.0 reference --element 0 --prompt scene",
+            "image kling-image-4.0 edit-series --image frame.jpg --series-amount 11 --prompt scene",
+        ):
+            with self.subTest(command=command):
+                argv = command.split()
+                with self.assertRaises(self.cli.AppError):
+                    self.cli.generation_request(parser.parse_args(argv), argv[1], argv[2], client)
+        client.upload_file.assert_not_called()
+
     def test_version_option_reports_cli_version(self):
         parser = self.cli.make_parser()
         output = io.StringIO()

@@ -25,12 +25,19 @@ Discover the connected server's tools and inspect the selected schema before cal
 | Grok Imagine 2 | `grok_image_2_generate` |
 | Soul 2 | `soul2_generate` |
 | Ideogram 4 | `ideogram4_generate` |
+| Muse Image 2.0 | `muse_image_2_0_text`, `muse_image_2_0_edit` |
+| Kling Image 4.0 | `kling_image_4_0_text`, `kling_image_4_0_edit`, `kling_image_4_0_text_series`, `kling_image_4_0_edit_series` |
 | Seedance 2.0 | `seedance_2_text`, `seedance_2_image`, `seedance_2_reference` |
 | Seedance 2.5 | `seedance_2_5_text`, `seedance_2_5_image`, `seedance_2_5_reference`, `seedance_2_5_edit`, `seedance_2_5_extend` |
 | Cinema Studio 4.0 | `cinema_studio_4_0_text`, `cinema_studio_4_0_reference` |
 | Kling 3.0 Standard | `kling_3_0_standard_text`, `kling_3_0_standard_image` |
+| Muse Video 2.0 | `muse_video_2_0_text`, `muse_video_2_0_reference`, `muse_video_2_0_edit`, `muse_video_2_0_extend` |
+| Happy Wan | `happy_wan_text`, `happy_wan_image`, `happy_wan_reference`, `happy_wan_edit`, `happy_wan_extend` |
+| Kling 4.0 | `kling_4_0_text`, `kling_4_0_image`, `kling_4_0_reference`, `kling_4_0_edit` |
 
-Use `text` for text-to-video, `image` for start-image animation, `reference` for supported reference media, `edit` for modifying an existing video, and `extend` for continuing it. Image editing uses optional image inputs on the relevant image generation tool. Schema choices and validation define supported resolutions, durations, aspect ratios, audio, and model options; do not invent unsupported parameters.
+For Muse Image and Kling Image, use `text` for a single image or `edit` with a list of 1–10 `image` inputs. Kling Image series tools require `series_amount` from 2 to 10. The image `generate` tools accept optional image inputs where their schemas allow them.
+
+For video, use `text` for generation from a prompt, `image` for keyframe animation, `reference` for media-guided generation, `edit` to modify a source video, and `extend` to continue it. Happy Wan image generation accepts either or both of `image` and `end_image`. Kling 4.0 image generation requires `image` and accepts `middle_image` as an ordered list. Use the connected schema for supported resolutions, durations, aspect ratios, and audio options.
 
 Pass prompts directly as `prompt` strings. Use only arguments exposed by the connected tool's schema. Use optional `advanced_params`, when advertised, only for necessary model fields absent from the typed schema; it cannot override typed fields, authentication, or endpoints.
 
@@ -48,6 +55,12 @@ Example arguments for `higgsfield_seedance_2_5_image`:
 
 ```json
 {"image": "https://media.example.org/start.png", "prompt": "Slow camera push toward the product", "duration": 5, "resolution": "720p"}
+```
+
+Example arguments for `higgsfield_kling_image_4_0_edit_series`:
+
+```json
+{"image": ["https://media.example.org/product.png"], "prompt": "Create four studio views of this bottle and preserve its label", "series_amount": 4, "resolution": "4k", "aspect_ratio": "3:2"}
 ```
 
 Replace example media URLs with actual authorized inputs. `higgsfield_presets` discovers Marketing Studio presets; use its search and pagination fields as needed. `higgsfield_credits` reports balance capability, not an invented account balance.

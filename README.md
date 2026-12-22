@@ -2,10 +2,10 @@
 
 HiggsfieldAPI-CLI is a compact, SDK-backed command-line client for generating and managing Higgsfield image and video requests. It supports local media uploads, request polling, cancellation, optional cost estimates, preset discovery, safe output downloads, and JSON output for shell scripts and coding agents.
 
-Currently supported models:
+Version `v0.2.1` supports the following models in both the CLI and MCP server.
 
-- Images: Marketing Studio, Grok Imagine 2, Soul 2, and Ideogram 4.
-- Video: Seedance 2.0, Seedance 2.5, Cinema Studio 4.0, and Kling 3.0 Standard.
+- Images: Marketing Studio, Grok Imagine 2, Soul 2, Ideogram 4, Muse Image 2.0, and Kling Image 4.0.
+- Video: Seedance 2.0, Seedance 2.5, Cinema Studio 4.0, Kling 3.0 Standard, Muse Video 2.0, Happy Wan, and Kling 4.0.
 
 The exact workflow-specific options are listed in the command help and described in the model sections below.
 
@@ -108,6 +108,28 @@ py HiggsfieldAPI-CLI-sdk.py video kling-3.0-standard image --image ./start.jpg -
 
 Cinema Studio 4.0 supports 480p/720p, 16:9, native audio, and `--duration` from 4–30 seconds with up to 30 image/video references. Kling 3.0 Standard supports text-to-video and image-to-video, `--duration` from 3–15 seconds, aspect ratios `16:9|9:16|1:1` for text-to-video, optional sound, CFG scale, multi-shot mode, and an optional last image for image-to-video. The `--duration` help text shows each model's range in seconds.
 
+### Muse, Happy Wan, and Kling 4 workflows
+
+| Model command | Workflows | Controls and limits |
+| --- | --- | --- |
+| `image muse-image-2.0` | `text`, `edit` | 1K or 2K, aspect ratio, up to 10 input images for edits |
+| `image kling-image-4.0` | `text`, `edit`, `text-series`, `edit-series` | 2K, 4K, or 8K, aspect ratio, up to 10 images for edits, 2–10 outputs for series |
+| `video muse-video-2.0` | `text`, `reference`, `edit`, `extend` | 720p, 4–30 seconds, aspect ratio. Reference and extend accept up to 20 images, 5 videos, and 5 audio clips. Edit accepts image references. |
+| `video happy-wan` | `text`, `image`, `reference`, `edit`, `extend` | 480p–1080p, 2–45 seconds, optional generated audio. Image accepts either or both keyframes. Reference accepts up to 50 images, 10 videos, and 10 audio clips. Edit follows the source duration and accepts image and audio references. |
+| `video kling-4.0` | `text`, `image`, `reference`, `edit` | 720p, 1080p, or 4K, 3–30 seconds, explicit 1080p or 4K for HDR. Image accepts up to eight middle keyframes. Reference and edit accept image and video references, frame inputs, and saved element IDs. |
+
+Use `--help` on a workflow for its available flags. Media options accept URLs or local files. For a series, describe the sequence in the prompt and specify `--series-amount`.
+
+```bash
+py HiggsfieldAPI-CLI-sdk.py image muse-image-2.0 edit --image ./input.jpg --prompt "Turn the lantern into stained glass"
+py HiggsfieldAPI-CLI-sdk.py image kling-image-4.0 text-series --series-amount 4 --prompt "Four views of a seaside cafe"
+py HiggsfieldAPI-CLI-sdk.py video muse-video-2.0 extend --video ./source.mp4 --duration 8 --prompt "Follow the boat downstream"
+py HiggsfieldAPI-CLI-sdk.py video happy-wan image --end-image ./end.jpg --prompt "Reveal the coastline" --no-generate-audio
+py HiggsfieldAPI-CLI-sdk.py video kling-4.0 image --image ./start.jpg --middle-image ./mid.jpg --end-image ./end.jpg --resolution 1080p
+```
+
+Higgsfield lists the available workflows in its model catalog. [Muse Image 2.0](https://open.higgsfield.ai/models/meta/muse-image-2.0/text-to-image/playground) · [Kling Image 4.0](https://open.higgsfield.ai/models/kling-image/v4.0/text-to-image/playground) · [Muse Video 2.0](https://open.higgsfield.ai/models/meta/muse-video-2.0/text-to-video/playground) · [Happy Wan](https://open.higgsfield.ai/models/alibaba/happy-wan/text-to-video/playground) · [Kling 4.0](https://open.higgsfield.ai/models/kling-video/v4.0/reference-to-video/playground)
+
 Prompts can come from `--prompt`, `--prompt-file prompt.txt`, or `--prompt -` for stdin. Conflicting prompt sources are rejected.
 
 `--prompt-file` and `--params-json` intentionally allow arbitrary local paths, including absolute paths and agent-created temporary files, and send their contents to Higgsfield as part of the request. Review those paths carefully when an agent supplies them; do not point them at credentials, private documents, or other sensitive files. Text inputs are limited to 1 MiB by default; use `--max-input-file-size BYTES` or `0` for a deliberate override. `--prompt-file -` reads from stdin and is not a filesystem path.
@@ -133,8 +155,9 @@ Clone and verify the project with:
 ```sh
 git clone <REPOSITORY_URL> HiggsfieldAPI-CLI
 cd HiggsfieldAPI-CLI
-python -m py_compile HiggsfieldAPI-CLI-sdk.py
-python -m unittest -v
+python -m pip install -r requirements-dev.txt
+python -m py_compile HiggsfieldAPI-CLI-sdk.py HiggsfieldAPI-MCP.py
+python test_offline_suite.py
 ```
 
 The repository is maintained as a compact SDK-backed CLI. Changes should preserve JSON stdout purity, keep paid API calls out of tests, update the relevant skill copies together, and include focused tests and documentation for user-visible behavior. See [AGENTS.md](AGENTS.md) before changing the CLI or agent integrations.
@@ -149,7 +172,7 @@ The repository is maintained as a compact SDK-backed CLI. Changes should preserv
 
 Accepted generations return a `request_id`. The CLI polls from two seconds up to ten seconds with jitter until `completed`, `failed`, `nsfw`, or `canceled`. Use `--no-wait`, `status REQUEST_ID`, `status REQUEST_ID --watch`, or `cancel REQUEST_ID` for lifecycle control. Completed output is downloaded by default to the current directory with collision-safe names; use `--no-download`, `--output-dir`, or `--overwrite` to change this.
 
-The documented estimate route (`/estimate` plus the model endpoint) is called before submission when available. If a model/account does not expose that optional route, the CLI warns and continues without an estimate; a real 403 from the generation endpoint still stops with the credit error. `--estimate-only` never submits generation and fails clearly when no estimate is available. Estimates are reported as `estimated_cost`; `charged_cost` remains `null` unless an authoritative response field is supplied. Failed, moderated, and successfully canceled requests are documented as refunded/not charged.
+The CLI tries the estimate route (`/estimate` plus the model endpoint) before submission. If that optional route is unavailable, normal generation continues with a warning. `--estimate-only` requests an estimate without submitting generation and reports an error if the estimate is unavailable. The CLI reports estimates in `estimated_cost` and uses the provider's authoritative `charged_cost` field when present. Check the terminal request status after asking to cancel.
 
 The client uses the official SDK's submit/status/cancel/upload operations. Because the public SDK does not expose a dedicated estimate method, estimate support uses the SDK's authenticated transport when available and otherwise reports the estimate as unavailable without submitting generation. The CLI currently supports the pinned `higgsfield-client>=0.2,<0.3` series and fails early with an actionable configuration error if an incompatible SDK is installed or its private transport is unavailable.
 
@@ -178,7 +201,7 @@ Error types are `validation`, `configuration`, `authentication`, `credits`, `api
 
 A local wait timeout is different. If the request remains `queued` or `in_progress` longer than `--timeout` (default: 1800 seconds), the CLI stops polling and reports `error.type: "timeout"` with exit code `8`. A network transport timeout is also reported as a timeout, while the server-side generation failure is never caused by the CLI polling deadline. Use `--no-wait` to return the `request_id` immediately, then continue later with `status REQUEST_ID --watch --timeout 3600`. HTTP request timeouts are controlled independently by `--http-timeout` and `--download-timeout`. Pressing Ctrl-C during polling reports `interrupted` with exit code `130` and includes the known request ID.
 
-### Recommended Codex and Claude Code workflow
+### CLI workflow for coding agents
 
 The most reliable agent interface is `--json` plus a dedicated output directory. Agents should keep credentials in `.env` or the process environment, put long prompts in a UTF-8 file, and read `outputs[].file` from the JSON result instead of parsing human progress text.
 
@@ -191,7 +214,7 @@ py .\HiggsfieldAPI-CLI-sdk.py image grok-image-2 `
   --output-dir .\output --json
 ```
 
-For a longer agent-generated prompt, let Codex or Claude Code write the prompt file and then execute:
+For a longer prompt, write the prompt file and pass it to the CLI:
 
 ```powershell
 @'
@@ -216,81 +239,43 @@ py .\HiggsfieldAPI-CLI-sdk.py status $job.request_id `
   --watch --timeout 3600 --output-dir .\output --json
 ```
 
-An effective instruction to either coding agent is: “Use `HiggsfieldAPI-CLI-sdk.py` to create the requested asset, use `--json`, do not expose credentials, wait for completion unless I ask for `--no-wait`, and report the local file path from `outputs[].file` plus the request ID.”
+For one image per request, use the `text` workflow for Muse Image 2.0 or Kling Image 4.0. To keep each source prompt with its image, put `prompt.txt` in the chosen output directory and point `--prompt-file` and `--output-dir` there.
 
-### Reuse the Higgsfield skill in another project
+### Reuse the Higgsfield skills in another project
 
-The repository contains one platform-neutral Agent Skill in three identical copies. Keep the contents of `SKILL.md` identical; only the integration path differs between agents. Copy the CLI (and its runtime dependency) into the target project as well. The CLI can be invoked from any working directory; its default `.env` is resolved next to the script.
+Codex, Claude Code, and Cline each have copies of two skills. Copy the relevant skill folders into the destination agent's skills directory and keep the three copies of each skill identical.
 
-#### Claude Code
+- **`higgsfield-asset-generation`** uses the CLI. Make `HiggsfieldAPI-CLI-sdk.py` and its SDK dependency available to the agent. The default `.env` resolves beside the script.
+- **`higgsfield-mcp-asset-generation`** uses a configured MCP connection. Copy it into the same agent skills directory and select it for requests that specify MCP. The agent can discover tools and schemas on the connected server. [MCP setup and tool reference](docs/MCP.md)
 
-Copy the skill directory to the target project's Claude Code skills directory and add a short pointer to `CLAUDE.md`:
+| Agent | Project skills directory | Repository instructions |
+| --- | --- | --- |
+| Codex | `.codex/skills/` | [AGENTS.md.example](AGENTS.md.example) |
+| Claude Code | `.claude/skills/` | [CLAUDE.md](CLAUDE.md) |
+| Cline | `.cline/skills/` | Optional pointer in `.clinerules/higgsfield.md` |
 
-```sh
-mkdir -p .claude/skills/higgsfield-asset-generation
-cp path/to/HiggsfieldAPI-CLI/.claude/skills/higgsfield-asset-generation/SKILL.md \\
-  .claude/skills/higgsfield-asset-generation/SKILL.md
-```
-
-```md
-# Repository instructions
-
-For Higgsfield image or video requests, use
-`.claude/skills/higgsfield-asset-generation/SKILL.md`.
-```
-
-#### Codex
-
-Copy the same `SKILL.md` to `.codex/skills/higgsfield-asset-generation/` and add the equivalent repository instruction to `AGENTS.md`:
-
-```sh
-mkdir -p .codex/skills/higgsfield-asset-generation
-cp path/to/HiggsfieldAPI-CLI/.codex/skills/higgsfield-asset-generation/SKILL.md \\
-  .codex/skills/higgsfield-asset-generation/SKILL.md
-```
-
-```md
-For Higgsfield image or video requests, use
-`.codex/skills/higgsfield-asset-generation/SKILL.md`.
-```
-
-#### Cline
-
-Cline's recommended project skill directory is `.cline/skills/`. Copy the unchanged skill there; its frontmatter description allows Cline to activate it for matching Higgsfield requests:
-
-```sh
-mkdir -p .cline/skills/higgsfield-asset-generation
-cp path/to/HiggsfieldAPI-CLI/.cline/skills/higgsfield-asset-generation/SKILL.md \\
-  .cline/skills/higgsfield-asset-generation/SKILL.md
-```
-
-If the project also uses a Cline rule file, add an explicit pointer such as `.clinerules/higgsfield.md`:
-
-```md
-For Higgsfield image or video requests, use
-`.cline/skills/higgsfield-asset-generation/SKILL.md`.
-```
-
-On Windows, replace `mkdir -p` and `cp` with `New-Item -ItemType Directory -Force` and `Copy-Item`. Cline also supports `.clinerules/skills/` and may detect `.claude/skills/`, but `.cline/skills/` is the reliable recommended project location. Commit the skill and the agent-specific pointer files, but keep `.env` and generated media out of version control. The skill's workflow, credential rules, JSON handling, polling/resume behavior, and output contract remain the same in all three agents.
+For each selected skill, preserve the `<skill-name>/SKILL.md` structure under that directory. Use the CLI skill for ordinary Higgsfield asset requests and the MCP skill when the request specifies MCP. Keep credentials and generated media out of version control.
 
 ## Testing and safety
 
-Run the entirely local mocked suite:
+After installing `requirements-dev.txt`, run the mocked CLI and MCP suites with external networking blocked:
 
 ```sh
-py -m unittest -v
-py -m py_compile HiggsfieldAPI-CLI-sdk.py
+python test_offline_suite.py
+python -m py_compile HiggsfieldAPI-CLI-sdk.py HiggsfieldAPI-MCP.py
 ```
 
-If `py` is unavailable, use `python -m unittest -v` and `python -m py_compile HiggsfieldAPI-CLI-sdk.py`. Tests use mocks, temporary files, fake SDK responses, fake upload URLs, and fake polling responses; they need no account, credentials, Internet, installed SDK, or credits. Live tests are not included, and implementation/final verification performed no paid image or video generation.
+The test suite uses mocked provider operations and temporary files. It requires no account, credentials, or credits.
 
-## Verified API limitations
+## Provider compatibility
 
-The current official docs and model catalog agree on the endpoints and workflows above. The model-catalog code examples show optional Seedance 2.5 `bitrate_mode: "high"`, while the model input tables omit it; the CLI exposes it only as an explicit opt-in. No undocumented values are accepted. The public API does not document a remaining-credit endpoint.
+The command help shows what the local CLI accepts. For Kling 4.0, Higgsfield's Playground describes 4K, HDR, and saved elements, while the reference-to-video API parameter table lists 720p and 1080p and calls for an image or video reference. Provider support for the additional combinations is unverified. The public API does not document a remaining-credit endpoint. [Kling 4.0 Playground](https://open.higgsfield.ai/models/kling-video/v4.0/reference-to-video/playground) · [Reference-to-video API](https://open.higgsfield.ai/models/kling-video/v4.0/reference-to-video/api-reference)
+
+Supported workflows cover base Happy Wan and Kling 4.0. Happy Wan Prime and Kling 4.0 Flash have separate endpoints outside the current model catalog. The Muse workflows omit the Higgsfield web app's output-count controls and Muse Video Recreate Presets. [Happy Wan catalog](https://open.higgsfield.ai/models/alibaba/happy-wan/text-to-video/playground) · [Kling 4.0 catalog](https://open.higgsfield.ai/models/kling-video/v4.0/reference-to-video/playground) · [Muse web features](https://higgsfield.ai/creator-hub/help-center/ai-models/how-do-i-use-muse)
 
 ## MCP server
 
-The standalone `HiggsfieldAPI-MCP.py` server exposes the CLI's Higgsfield workflows as typed MCP tools. It uses Streamable HTTP at `http://127.0.0.1:8765/mcp` by default, supports stdio for local MCP clients, submits paid generations asynchronously, and reuses the CLI's request validation and SDK integration. It supports Marketing Studio, Grok Imagine 2, Soul 2, Ideogram 4, Seedance 2.0, Seedance 2.5, Cinema Studio 4.0, and Kling 3.0 Standard. Full workflow and tool details are in [docs/MCP.md](docs/MCP.md).
+The standalone `HiggsfieldAPI-MCP.py` server exposes the CLI's Higgsfield workflows as typed MCP tools. It uses Streamable HTTP at `http://127.0.0.1:8765/mcp` by default, supports stdio for local MCP clients, submits paid generations asynchronously, and reuses the CLI's request validation and SDK integration. Full workflow and tool details are in [docs/MCP.md](docs/MCP.md).
 
 Install on FreeBSD or Linux with Python 3.12+:
 
@@ -298,6 +283,8 @@ Install on FreeBSD or Linux with Python 3.12+:
 python3 -m pip install -r requirements-mcp.txt
 python3 HiggsfieldAPI-MCP.py --transport http --host 127.0.0.1 --port 8765
 ```
+
+For a supervised FreeBSD service, see the [FreeBSD rc.d setup](contrib/freebsd/README.md).
 
 On Windows PowerShell:
 

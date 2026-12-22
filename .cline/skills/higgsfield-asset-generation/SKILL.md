@@ -27,6 +27,8 @@ Use the most specific workflow that matches the request:
 - `image marketing-studio`: marketing/product image generation or editing. Supports repeated `--image`, `--preset-id`, `--enhance-prompt`, quality `low|medium|high`, moderation `auto|low`, resolution `1k|2k|4k`, and aspect ratio `auto|1:1|3:2|2:3|4:3|3:4|16:9|9:16|21:9`.
 - `image soul2`: Soul 2 image generation. Supports `--seed`, `--style-id`, batch size `1|4`, resolution `720p|1080p`, documented aspect ratios, and `--enhance-prompt`/`--no-enhance-prompt`.
 - `image ideogram4`: Ideogram 4.0 generation/editing. Supports one optional `--image`, `--image-weight` from 1-100, documented aspect ratios, and rendering speed `TURBO|DEFAULT|QUALITY`.
+- `image muse-image-2.0 text|edit`: 1K or 2K with aspect ratio control. Use `text` for one image and `edit` with 1–10 repeated `--image` inputs.
+- `image kling-image-4.0 text|edit|text-series|edit-series`: 2K, 4K, or 8K with aspect ratio control. Use `text` or `edit` for one image. Series require `--series-amount` from 2 to 10. Both edit workflows require 1–10 repeated `--image` inputs.
 - `video seedance-2 text`: text-to-video.
 - `video seedance-2 image`: image-to-video; `--image` is required and `--end-image` is optional.
 - `video seedance-2 reference`: reference-to-video with repeated `--image-ref`, `--video-ref`, and `--audio-ref`.
@@ -39,6 +41,9 @@ Use the most specific workflow that matches the request:
 - `video cinema-studio-4.0 reference`: cinematic video with repeated `--image-ref`/`--video-ref` references, up to 30 total.
 - `video kling-3.0-standard text`: Kling 3.0 Standard text-to-video with 3-15 second duration, 16:9/9:16/1:1, sound, CFG scale, and multi-shot mode.
 - `video kling-3.0-standard image`: Kling 3.0 Standard image-to-video; `--image` is required and `--end-image` is optional.
+- `video muse-video-2.0 text|reference|edit|extend`: 720p, 4–30 seconds. `reference` requires at least one image, video, or audio reference. `edit` requires `--video` and accepts image references. `extend` requires `--video` and accepts image, video, and audio references.
+- `video happy-wan text|image|reference|edit|extend`: 480p, 720p, or 1080p, with `--generate-audio` / `--no-generate-audio`. Generation and extension accept 2–45 seconds. `image` requires at least one of `--image` and `--end-image`. `reference` requires at least one reference. `edit` follows the source duration and accepts image and audio references. Both `edit` and `extend` require `--video`.
+- `video kling-4.0 text|image|reference|edit`: 3–30 seconds. `image` requires `--image` and supports up to eight repeated `--middle-image` keyframes plus `--end-image`. `edit` requires `--video`. The CLI exposes 4K, HDR, and saved element IDs, with availability dependent on the provider workflow. HDR requires explicit 1080p or 4K in the CLI.
 
 For video, use the documented options exposed by the selected help page: `--resolution`, `--duration`, `--generate-audio` or `--no-generate-audio`, applicable `--aspect-ratio`, and for Seedance 2.5 `--output-format mp4|mov` and optional `--bitrate-mode high`. The `--duration` help text includes the model-specific range in seconds: Seedance 2.0 accepts 4-15, Seedance 2.5 and Cinema Studio 4.0 accept 4-30, and Kling 3.0 Standard accepts 3-15. Seedance 2.0 reference limits are 9 images, 3 videos, and 3 audio files; Seedance 2.5 limits are 30 images, 10 videos, and 10 audio files.
 
@@ -46,7 +51,7 @@ Local media paths are uploaded automatically through the SDK. HTTPS media URLs a
 
 ## Typical commands
 
-Use one command per request. Examples:
+Use one submission per requested generation. Check the selected workflow with `--help` before adding model-specific flags.
 
 `py HiggsfieldAPI-CLI-sdk.py image grok-image-2 --prompt-file prompt.txt --quality medium --resolution 2k --aspect-ratio 16:9 --output-dir output --json`
 
@@ -55,6 +60,10 @@ Use one command per request. Examples:
 `py HiggsfieldAPI-CLI-sdk.py image soul2 --prompt "Fashion editorial portrait" --resolution 1080p --output-dir output --json`
 
 `py HiggsfieldAPI-CLI-sdk.py image ideogram4 --prompt "A precise product label" --rendering-speed QUALITY --output-dir output --json`
+
+`py HiggsfieldAPI-CLI-sdk.py image muse-image-2.0 text --prompt-file output/muse/prompt.txt --resolution 2k --aspect-ratio 4:5 --output-dir output/muse --json`
+
+`py HiggsfieldAPI-CLI-sdk.py image kling-image-4.0 text-series --prompt-file prompt.txt --series-amount 4 --resolution 4k --output-dir output/kling --json`
 
 `py HiggsfieldAPI-CLI-sdk.py video seedance-2 text --prompt-file prompt.txt --duration 8 --resolution 720p --aspect-ratio 16:9 --output-dir output --json`
 
@@ -74,9 +83,9 @@ Use `--no-download` only when remote URLs are wanted. By default, completed outp
 
 ## Estimates, waiting, and administration
 
-Use `--estimate-only` to validate and estimate without submitting a paid generation. Use `--no-wait` when the caller needs the request ID immediately. For a submitted request, preserve `request_id` from the JSON response and resume with:
+Use `--estimate-only` to validate and estimate without submitting a paid generation. For long-running generation, submit with `--no-wait`, preserve `request_id` from the JSON response, and resume polling with the same output directory:
 
-`py HiggsfieldAPI-CLI-sdk.py status REQUEST_ID --watch --json`
+`py HiggsfieldAPI-CLI-sdk.py status REQUEST_ID --watch --output-dir output --json`
 
 Use `cancel REQUEST_ID --json` to cancel a queued request. Never repeat the original paid POST after a timeout or ambiguous network failure. Use `presets --json` or `presets --search TERM --all --json` to discover Marketing Studio preset IDs. `credits --json` reports that no documented public balance endpoint is available when applicable.
 
